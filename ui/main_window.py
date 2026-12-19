@@ -22,6 +22,10 @@ from PySide6.QtWidgets import (
 from .. import recovery, sequence_io
 from ..examples import build_example_sequence
 from ..executor import ProcessExecutionEngine
+from ..worker.temporal.engine import TemporalExecutionEngine
+
+# We keep ProcessExecutionEngine import so it doesn't break if anything else uses it
+
 from ..blocktree import iter_blocks
 from ..drivers import instrument_scripts
 from ..drivers.genie_common import InstrumentConfig
@@ -64,7 +68,7 @@ def _boxed(title: str, widget: QWidget) -> QGroupBox:
 class MainWindow(QMainWindow):
     def __init__(
         self,
-        engine: Optional[ProcessExecutionEngine] = None,
+        engine: Optional[TemporalExecutionEngine] = None,
         start_engine: bool = True,
         monitor_instrument: bool = True,
         recover: str = "ask",  # "ask" | "auto" (continue after a countdown) | "off"
@@ -103,7 +107,7 @@ class MainWindow(QMainWindow):
             new_setup_block=lambda: self._default_setup_block(self.sequence.setup.instrument_name),
         )
 
-        self.engine = engine or ProcessExecutionEngine()
+        self.engine = engine or TemporalExecutionEngine()
         self.execution_panel = ExecutionPanel(
             self.engine,
             sequence_provider=lambda: self.sequence,

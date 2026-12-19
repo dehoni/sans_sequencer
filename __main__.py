@@ -73,9 +73,6 @@ def main(argv=None) -> int:
     options = [a for a in argv[1:] if a.startswith("--")]
     files = [a for a in argv[1:] if not a.startswith("--")]
 
-    if "--supervise" in options:
-        return supervise([a for a in argv[1:] if a != "--supervise"])
-
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication
 
