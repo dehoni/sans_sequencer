@@ -6,9 +6,16 @@ from typing import Any, Dict, Optional
 
 from temporalio import activity
 
-from ..models import Duration, SetupConfig
+from ...models import Duration, DurationUnit, SetupConfig
 from ...drivers.base import InstrumentDriver
 from ...drivers.factory import get_driver
+
+
+def _parse_duration(d: Dict[str, Any]) -> Duration:
+    unit = d["unit"]
+    if isinstance(unit, str):
+        unit = DurationUnit(unit)
+    return Duration(float(d["value"]), unit)
 
 
 @dataclass
@@ -31,7 +38,10 @@ class InstrumentActivities:
 
     def _get_driver(self) -> InstrumentDriver:
         if self.driver is None:
-            self.driver = get_driver(self.mode, instrument=self.instrument)
+            if self.mode == "mock":
+                self.driver = get_driver(self.mode)
+            else:
+                self.driver = get_driver(self.mode, instrument=self.instrument)
         return self.driver
 
     def _should_abort(self) -> bool:
@@ -69,7 +79,7 @@ class InstrumentActivities:
     @activity.defn
     async def run_sans(self, args: Dict[str, Any]) -> None:
         driver = self._get_driver()
-        duration = Duration(args["duration"]["value"], args["duration"]["unit"])
+        duration = _parse_duration(args["duration"])
         await asyncio.to_thread(
             driver.run_sans,
             args["rack"],
@@ -86,7 +96,7 @@ class InstrumentActivities:
     @activity.defn
     async def run_trans(self, args: Dict[str, Any]) -> None:
         driver = self._get_driver()
-        duration = Duration(args["duration"]["value"], args["duration"]["unit"])
+        duration = _parse_duration(args["duration"])
         await asyncio.to_thread(
             driver.run_trans,
             args["rack"],
@@ -103,7 +113,7 @@ class InstrumentActivities:
     @activity.defn
     async def run_sans_trans(self, args: Dict[str, Any]) -> None:
         driver = self._get_driver()
-        duration = Duration(args["duration"]["value"], args["duration"]["unit"])
+        duration = _parse_duration(args["duration"])
         await asyncio.to_thread(
             driver.run_sans_trans,
             args["rack"],
@@ -120,7 +130,7 @@ class InstrumentActivities:
     @activity.defn
     async def wait_for(self, args: Dict[str, Any]) -> None:
         driver = self._get_driver()
-        duration = Duration(args["duration"]["value"], args["duration"]["unit"])
+        duration = _parse_duration(args["duration"])
         await asyncio.to_thread(driver.wait_for, duration, self._should_abort)
 
     @activity.defn
