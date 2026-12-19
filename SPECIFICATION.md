@@ -83,6 +83,29 @@
   - `set_dae(...)`
 - **FR-07.3**: Any command outside the whitelist or containing forbidden constructs (`import`, `open`, `eval`, `exec`, `os`, `sys`, dunder attributes) shall be rejected before execution with a descriptive error.
 
+### FR-08: Bluesky Experiment Orchestration
+- **FR-08.1: First-Class Measurement Entity**:
+  - The system shall model measurements as first-class domain entities (`Measurement`) with stable identifiers (`measurement_id`), explicit revision numbers ($revision \ge 1$), declarative acquisition requirements (`AcquisitionSpec`), and decoupled sample environment parameters (`EnvironmentParameter`).
+  - Modifications to pending measurements shall create a new revision without silently altering previous execution records.
+- **FR-08.2: Lifecycle State Machine**:
+  - Measurements shall enforce strictly validated state transitions:
+    $$\text{PENDING} \rightarrow \text{PREPARING} \rightarrow \text{READY} \rightarrow \text{ACQUIRING} \rightarrow \text{COMPLETED}$$
+  - The system shall explicitly distinguish between:
+    - **STOPPED**: Measurement terminated early while retaining valid partial data and NeXus run references.
+    - **ABORTED**: Measurement terminated early with invalid/discarded data.
+    - **FAILED**: Measurement terminated due to hardware/configuration error.
+    - **PAUSED** / **RESUMED**: Counting suspended and continued, spawning distinct `AcquisitionSegment` records.
+- **FR-08.3: Two-Level Dynamic Queue Scheduling**:
+  - Level 1 (`ExperimentQueue`): Authoritative scientific experiment definition supporting live insertion, modification, reordering, and skipping of pending measurements.
+  - Level 2 (`ExecutionQueue`): Physical execution runner with minimal lookahead (window size 1), preventing running plans from locking or blocking user edits to pending measurements.
+- **FR-08.4: Capability-Based Device Abstraction**:
+  - Beamline hardware parameters shall expose standardized capability protocols (`set`, `read`, `describe`, `wait_for_stability`, `stop`).
+  - Scannable parameters shall implement trajectory protocols (`prepare_trajectory`, `start_trajectory`, `read_trajectory`).
+- **FR-08.5: Downstream NeXus & Mantid Metadata Linkage**:
+  - Bluesky Event Model documents (`start`, `descriptor`, `event`, `stop`) shall preserve and emit all DAE sample journal parameters (`ID`, `MEAS:ID`, `MEAS:SUBID`, sample thickness, aperture) and reference the generated NeXus files (`NDX{INSTRUMENT}{RUN:08d}.nxs`).
+- **FR-08.6: Legacy Interoperability Adapter**:
+  - The system shall provide bidirectional conversion between legacy `Sequence` block trees and Bluesky `Experiment` collections via `sequence_to_experiment()`.
+
 ---
 
 ## 3. Scientific Domain Models and Mathematical Relations

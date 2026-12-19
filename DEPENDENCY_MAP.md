@@ -66,6 +66,9 @@ The project follows a layered dependency graph where higher-level UI and executi
 | `drivers/instrument_scripts.py` | *(None)* | Dynamic file importer for ISIS `InstrumentScripts` repository |
 | `drivers/factory.py` | `drivers.base`, `drivers.mock` (lazy `drivers.genie`) | Factory method constructing `MockDriver` or `GenieDriver` |
 | `instruments/base.py`| `models.py` | Loads YAML instrument profiles (`larmor.yaml`, etc.) |
+| `bluesky_models.py` | `models.py`, `blocktree.py` | First-class `Measurement`, `Experiment`, lifecycle states, legacy adapter |
+| `bluesky_devices.py` | `bluesky_models.py` | Capability-based device parameter protocols and simulated hardware backends |
+| `bluesky_executor.py`| `bluesky_models.py`, `bluesky_devices.py` | Measurement executor, document streamer, and dynamic two-level queue scheduler |
 | `ui/*` | `models.py`, `blocktree.py`, `executor.py`, `recovery.py`, `sequence_io.py`, `scriptgen.py`, `drivers.*`, `instruments.base` | Qt6 GUI widgets, tree models, dialogs, status banner |
 
 ---
