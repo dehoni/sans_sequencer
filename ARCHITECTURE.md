@@ -182,3 +182,41 @@ Worker Process                    DAE (Hardware)               GUI Process (Rest
    - Sample position validation checks target positions against configured sample changer lookup tables before moving hardware.
 3. **Identified Architectural Weakness**:
    - `InstrumentSetupBlock` supports custom `commands` executed via `exec(compile(command, "<instrument setup>", "exec"), namespace)` in `drivers/genie.py`. This poses an arbitrary code execution risk if untrusted sequence files are loaded.
+
+---
+
+## 6. Bluesky Orchestration Architecture
+
+To provide modular, dynamically editable experiment execution for ISIS SANS beamlines (initially targeting LARMOR), the system implements an incremental Bluesky-based orchestration layer:
+
+```
++-------------------------------------------------------------------------+
+|                Experiment Service (bluesky_models.py)                   |
+|   - First-class Measurement entities (identity, revisioning, metadata)  |
+|   - Declarative AcquisitionSpec & Modular EnvironmentParameters         |
+|   - Dynamic Experiment collection (insert, reorder, modify pending)     |
+|   - State Machine: PENDING -> PREPARING -> READY -> ACQUIRING           |
+|     (explicit STOPPED with valid data vs ABORTED with discarded data)   |
+|   - Bidirectional legacy Sequence adapter (sequence_to_experiment)      |
++-------------------------------------------------------------------------+
+                                    |
+                                    v
++-------------------------------------------------------------------------+
+|           Dynamic Two-Level Scheduler (bluesky_executor.py)             |
+|   - Level 1: Scientific Experiment Queue (live edits, revisioning)      |
+|   - Level 2: Lookahead Execution Buffer (window size 1)                 |
+|   - Event Model Document Stream (start, descriptor, event, stop)        |
++-------------------------------------------------------------------------+
+                                    |
+                                    v
++-------------------------------------------------------------------------+
+|             Modular Hardware Abstraction (bluesky_devices.py)           |
+|   - DeviceParameter Protocol (set, read, describe, wait_stability, stop)|
+|   - ScannableParameter Protocol (prepare/start/read trajectory)         |
+|   - Dual-backend: High-fidelity simulation & ISIS DAE integration       |
++-------------------------------------------------------------------------+
+```
+
+### 6.1 Downstream Data Integrity
+Bluesky measurements preserve all EPICS sample journal parameters (`ID`, `MEAS:ID`, `MEAS:SUBID`, sample thickness, aperture) required by automated Mantid autoreduction (`SANSReductionGUI`), maintaining complete compatibility with ISIS NeXus data files.
+
