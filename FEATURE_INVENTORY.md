@@ -193,7 +193,7 @@ Evidence types are classified as **FACT** (directly observable in code), **INFER
 
 ### 8.3 Test Suite (`tests/`)
 - **Classification**: `IMPLEMENTED`, `VERIFIED`
-- **Evidence**: `tests/test_*.py` (67 automated test cases covering domain models, importer, script generation, security whitelisting, recovery, block tree, mock driver, and Bluesky execution).
+- **Evidence**: `tests/test_*.py` (83 automated test cases covering domain models, importer, script generation, security whitelisting, recovery, block tree, mock driver, Bluesky models, execution, ISIS DAQ adapter, recovery adoption, flyer protocol, and full operational acceptance).
 - **Confidence**: HIGH (FACT)
 - **Status**: 100% test pass rate across all units and integration suites.
 
@@ -231,3 +231,27 @@ Evidence types are classified as **FACT** (directly observable in code), **INFER
 - **Evidence**: `bluesky_models.py:320-420`, verified by `tests/test_bluesky_models.py`.
 - **Confidence**: HIGH (FACT)
 - **Description**: Translates legacy `Sequence` and `Block` composite trees into Bluesky `Experiment` and `Measurement` collections while strictly maintaining loop cycle `MEAS:ID` partitioning, sample UUIDs, background references, rack temperatures, and optical setups.
+
+### 9.6 ISIS DAQ & Hardware Driver Adapter (`bluesky_isis_adapter.py`)
+- **Classification**: `IMPLEMENTED`, `VERIFIED`
+- **Evidence**: `bluesky_isis_adapter.py:1-231`, verified by `tests/test_bluesky_isis_adapter.py`.
+- **Confidence**: HIGH (FACT)
+- **Description**: Bridges Bluesky measurements to live or simulated ISIS `InstrumentDriver` implementations. Maps declarative measurements to `run_sans`, `run_trans`, and `run_sans_trans`, records resulting NeXus filenames, sets DAE journal reduction parameters (`ID`, `MEAS:ID`, `MEAS:SUBID`), and supports active run adoption.
+
+### 9.7 Experiment Crash Recovery & Run Adoption (`bluesky_recovery.py`)
+- **Classification**: `IMPLEMENTED`, `VERIFIED`
+- **Evidence**: `bluesky_recovery.py:1-125`, verified by `tests/test_bluesky_recovery.py`.
+- **Confidence**: HIGH (FACT)
+- **Description**: Atomically persists `ExperimentCheckpoint` data. Reconciles hardware state upon restart, adopting active DAE counting runs without beam time loss.
+
+### 9.8 Continuous Scanning & Flyer Interface (`bluesky_flyer.py`)
+- **Classification**: `IMPLEMENTED`, `VERIFIED`
+- **Evidence**: `bluesky_flyer.py:1-115`, verified by `tests/test_bluesky_flyer.py`.
+- **Confidence**: HIGH (FACT)
+- **Description**: Implements the Bluesky Flyer protocol (`kickoff`, `complete`, `collect`, `describe_collect`) for continuous parameter ramping and neutron event acquisition. Provides `TimeSynchronisedTrajectory` for linear interpolation and time-correlation of sample environment parameters with neutron events.
+
+### 9.9 Operational Acceptance Suite (`tests/test_bluesky_acceptance.py`)
+- **Classification**: `IMPLEMENTED`, `VERIFIED`
+- **Evidence**: `tests/test_bluesky_acceptance.py:1-210`.
+- **Confidence**: HIGH (FACT)
+- **Description**: Validates all 9 operational scenarios mandated by `Bluesky_plan.md` Section 11: live measurement insertion, revision editing, pause/resume without counting duplication, abort with metadata tracking, crash recovery and run adoption, continuous scan time correlation, safe rejection of invalid device configurations, and prevention of duplicate execution requests.
