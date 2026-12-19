@@ -69,6 +69,9 @@ The project follows a layered dependency graph where higher-level UI and executi
 | `bluesky_models.py` | `models.py`, `blocktree.py` | First-class `Measurement`, `Experiment`, lifecycle states, legacy adapter |
 | `bluesky_devices.py` | `bluesky_models.py` | Capability-based device parameter protocols and simulated hardware backends |
 | `bluesky_executor.py`| `bluesky_models.py`, `bluesky_devices.py` | Measurement executor, document streamer, and dynamic two-level queue scheduler |
+| `bluesky_isis_adapter.py` | `bluesky_models.py`, `bluesky_devices.py`, `drivers.base` | Connects Bluesky measurements to ISIS DAE run counting and hardware parameters |
+| `bluesky_recovery.py` | `bluesky_models.py`, `bluesky_isis_adapter.py`, `drivers.base` | Atomic experiment checkpointing and active DAE run adoption after crash |
+| `bluesky_flyer.py`   | `bluesky_models.py`, `bluesky_devices.py` | Bluesky Flyer protocol and continuous parameter scan trajectory synchronization |
 | `ui/*` | `models.py`, `blocktree.py`, `executor.py`, `recovery.py`, `sequence_io.py`, `scriptgen.py`, `drivers.*`, `instruments.base` | Qt6 GUI widgets, tree models, dialogs, status banner |
 
 ---

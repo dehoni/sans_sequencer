@@ -356,6 +356,88 @@ class SimulatedDAE:
         return run
 
 
+class SimulatedRotationStage(DeviceParameter):
+    """Simulated rotation stage / sample orientation angle (degrees)."""
+
+    def __init__(self, name: str = "rotation_angle", unit: str = "deg", min_angle: float = -180.0, max_angle: float = 180.0) -> None:
+        super().__init__(name=name, unit=unit)
+        self.min_angle = min_angle
+        self.max_angle = max_angle
+        self.angle: float = 0.0
+
+    def set(self, value: Any) -> DeviceStatus:
+        ang = float(value)
+        if not (self.min_angle <= ang <= self.max_angle):
+            raise ValueError(f"Rotation angle {ang} {self.unit} outside safe bounds [{self.min_angle}, {self.max_angle}]")
+        self.angle = ang
+        return DeviceStatus(done=True, success=True)
+
+    def read(self) -> Dict[str, Dict[str, Any]]:
+        return {
+            self.name: {
+                "value": self.angle,
+                "timestamp": time.time(),
+            }
+        }
+
+    def describe(self) -> Dict[str, Dict[str, Any]]:
+        return {
+            self.name: {
+                "source": f"SIM:{self.name}",
+                "dtype": "number",
+                "shape": [],
+                "units": self.unit,
+            }
+        }
+
+    def wait_for_stability(self, timeout: Optional[float] = None) -> bool:
+        return True
+
+    def stop(self) -> None:
+        pass
+
+
+class SimulatedPressureCell(DeviceParameter):
+    """Simulated hydrostatic or gas pressure cell (bar)."""
+
+    def __init__(self, name: str = "pressure", unit: str = "bar", max_pressure: float = 5000.0) -> None:
+        super().__init__(name=name, unit=unit)
+        self.max_pressure = max_pressure
+        self.pressure: float = 1.0  # Atmospheric pressure
+        self.tolerance: float = 0.5
+
+    def set(self, value: Any) -> DeviceStatus:
+        p = float(value)
+        if not (0.0 <= p <= self.max_pressure):
+            raise ValueError(f"Pressure {p} {self.unit} outside safe bounds [0.0, {self.max_pressure}]")
+        self.pressure = p
+        return DeviceStatus(done=True, success=True)
+
+    def read(self) -> Dict[str, Dict[str, Any]]:
+        return {
+            self.name: {
+                "value": self.pressure,
+                "timestamp": time.time(),
+            }
+        }
+
+    def describe(self) -> Dict[str, Dict[str, Any]]:
+        return {
+            self.name: {
+                "source": f"SIM:{self.name}",
+                "dtype": "number",
+                "shape": [],
+                "units": self.unit,
+            }
+        }
+
+    def wait_for_stability(self, timeout: Optional[float] = None) -> bool:
+        return True
+
+    def stop(self) -> None:
+        pass
+
+
 class DeviceRegistry:
     """Holds available devices and parameter interfaces for an experiment session."""
 
@@ -380,4 +462,27 @@ class DeviceRegistry:
         reg.register(SimulatedFurnace("temp_T", unit="C"))
         reg.register(SimulatedFurnace("temp_B", unit="C"))
         reg.register(SimulatedMagnet("magnetic_field", unit="T"))
+        reg.register(SimulatedRotationStage("rotation_angle", unit="deg"))
+        reg.register(SimulatedPressureCell("pressure", unit="bar"))
+        return reg
+
+    @classmethod
+    def create_from_profile(cls, profile_dict: Dict[str, Any]) -> DeviceRegistry:
+        inst_name = str(profile_dict.get("instrument_name", "LARMOR")).upper()
+        reg = cls()
+        reg.dae = SimulatedDAE(instrument=inst_name)
+        reg.register(SimulatedSampleChanger("sample_position"))
+
+        for rack in profile_dict.get("sample_racks", ("T", "B")):
+            reg.register(SimulatedFurnace(f"temp_{rack}", unit="C"))
+
+        if profile_dict.get("supports_magnet", True):
+            reg.register(SimulatedMagnet("magnetic_field", unit="T"))
+
+        if profile_dict.get("supports_rotation", True):
+            reg.register(SimulatedRotationStage("rotation_angle", unit="deg"))
+
+        if profile_dict.get("supports_pressure", True):
+            reg.register(SimulatedPressureCell("pressure", unit="bar"))
+
         return reg
