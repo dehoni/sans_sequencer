@@ -15,6 +15,7 @@ from sans_sequencer.models import (
     SampleBlock,
     SampleEnvironmentBlock,
     Sequence,
+    SetupConfig,
     WaitBlock,
 )
 from sans_sequencer.recovery import (
@@ -100,3 +101,35 @@ def test_check_active_run():
     # When expected run does not match DAE run number -> Not OK
     res3 = check_active_run(active, "RUNNING", 99999)
     assert res3.ok is False
+
+
+def test_temporal_recovery_session():
+    from sans_sequencer.recovery import TemporalRecoverySession, temporal_resume_point
+
+    sb = SampleBlock(sample_id="dummy", meas_id="m1")
+    sb.id = "block_1"
+    s = Sample(name="Water", rack="T", rack_position="1", duration=Duration(10.0, DurationUnit.SECONDS), run_type=RunType.SANS)
+    seq = Sequence(
+        setup=SetupConfig(instrument_name="LARMOR"),
+        samples={s.id: s},
+        blocks=[sb],
+    )
+    session = TemporalRecoverySession(
+        workflow_id="test-exp-1",
+        state="running",
+        current_block_id="block_1",
+        loop_stack=[("loop_1", 0)],
+        statuses={"block_1": "running"},
+        sequence=seq,
+        active_run={"run_number": 42, "title": "Water SANS"},
+    )
+    checkpoint_dict = session.to_checkpoint_dict()
+    assert checkpoint_dict["temporal_workflow_id"] == "test-exp-1"
+    assert checkpoint_dict["position"]["block_id"] == "block_1"
+    assert checkpoint_dict["active_run"]["run_number"] == 42
+
+    point, reason = temporal_resume_point(session, seq.blocks)
+    assert point is not None
+    assert point.block_id == "block_1"
+    assert "block_1" in reason
+

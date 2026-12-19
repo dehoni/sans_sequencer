@@ -379,3 +379,79 @@ def check_active_run(active_run: Optional[Dict[str, Any]], runstate: str, run_nu
             f"{current if current is not None else '?'} (perhaps begun just before the crash, or by someone else).",
         )
     return RunCheck(False, f"the DAE is {state or 'not responding'}; a live run needs it in SETUP.")
+
+
+# -------------------------------------------------- Temporal Workflow Recovery
+
+
+@dataclass
+class TemporalRecoverySession:
+    """Represents the recovery state of a durable Temporal experiment workflow.
+
+    Replaces the legacy file-based checkpoint (run_checkpoint.json) and OS PID
+    sniffing with durable workflow state queries and server-side execution tracking.
+    """
+
+    workflow_id: str
+    state: str  # "running" | "paused" | "aborted" | "completed" | "error"
+    current_block_id: Optional[str] = None
+    loop_stack: List[Tuple[str, int]] = field(default_factory=list)
+    statuses: Dict[str, str] = field(default_factory=dict)
+    sequence: Optional[Sequence] = None
+    active_run: Optional[Dict[str, Any]] = None
+
+    def to_checkpoint_dict(self) -> Dict[str, Any]:
+        """Convert Temporal workflow query state into a dictionary compatible
+        with the GUI recovery dialogs and resumption handlers."""
+        loop_iterations = {loop_id: it for loop_id, it in self.loop_stack}
+        position = {
+            "block_id": self.current_block_id or "",
+            "loop_iterations": loop_iterations,
+            "finished": self.current_block_id is None,
+        }
+        from .sequence_io import sequence_to_dict
+
+        return {
+            "format": CHECKPOINT_FORMAT,
+            "temporal_workflow_id": self.workflow_id,
+            "state": self.state,
+            "sequence": sequence_to_dict(self.sequence) if self.sequence else None,
+            "position": position,
+            "statuses": dict(self.statuses),
+            "active_run": self.active_run,
+            "instrument": self.sequence.setup.instrument_name if self.sequence else "LARMOR",
+            "mode": "genie" if self.sequence and self.sequence.setup.instrument_name else "mock",
+        }
+
+    @staticmethod
+    def from_query_status(workflow_id: str, status: Dict[str, Any]) -> "TemporalRecoverySession":
+        from .sequence_io import sequence_from_dict
+
+        seq_dict = status.get("sequence")
+        sequence = sequence_from_dict(seq_dict) if seq_dict else None
+        return TemporalRecoverySession(
+            workflow_id=workflow_id,
+            state=status.get("state", "running"),
+            current_block_id=status.get("current_block_id"),
+            loop_stack=status.get("loop_stack") or [],
+            statuses=status.get("statuses") or {},
+            sequence=sequence,
+            active_run=status.get("active_run"),
+        )
+
+
+def temporal_resume_point(
+    session: TemporalRecoverySession, blocks: List[Block]
+) -> Tuple[Optional[StartPoint], str]:
+    """Determine where execution should continue from a Temporal recovery session."""
+    if not session.current_block_id:
+        first = list(iter_steps(blocks))[:1]
+        return (start_point_for_step(first[0]) if first else None), "Temporal workflow has not started any step yet"
+
+    loop_iterations = {loop_id: it for loop_id, it in session.loop_stack}
+    point = StartPoint(session.current_block_id, loop_iterations)
+    if find_path(blocks, point.block_id) is None:
+        return None, "the step currently recorded in Temporal is no longer in the sequence"
+
+    return point, f"resuming Temporal workflow from active block {point.block_id}"
+

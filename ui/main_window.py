@@ -244,6 +244,8 @@ class MainWindow(QMainWindow):
         self.execution_panel.block_started.connect(self._on_block_started)
         self.execution_panel.block_finished.connect(self.tree_model.set_block_status)
         self.execution_panel.paused_changed.connect(self._on_paused_changed)
+        if hasattr(self.engine, "reconnected"):
+            self.engine.reconnected.connect(self._on_temporal_reconnected)
 
     # --------------------------------------------------------------- document
 
@@ -812,6 +814,9 @@ class MainWindow(QMainWindow):
 
     def check_for_recovery(self) -> None:
         """At start-up: offer to continue a run interrupted by a crash, or restore unsaved edits."""
+        if isinstance(self.engine, TemporalExecutionEngine):
+            self.engine.check_for_active_workflow()
+
         checkpoint = recovery.read_checkpoint()
         if checkpoint is not None:
             old_worker = checkpoint.get("worker_pid")
@@ -849,6 +854,20 @@ class MainWindow(QMainWindow):
             else:
                 self._clear_autosave()
 
+    def _on_temporal_reconnected(self, event: dict) -> None:
+        """Handle recovery when an active or recoverable Temporal workflow is discovered."""
+        status = event.get("status")
+        if not status:
+            return
+        workflow_id = event.get("workflow_id", "experiment-workflow")
+        session = recovery.TemporalRecoverySession.from_query_status(workflow_id, status)
+        if session.sequence:
+            checkpoint = session.to_checkpoint_dict()
+            self.recover_from_checkpoint(
+                auto=self._recover_mode == "auto" or self._auto_recover_enabled(),
+                checkpoint=checkpoint,
+            )
+
     def _own_worker_pids(self) -> set:
         process = getattr(self.engine, "_process", None)
         return {process.pid} if process is not None and process.pid else set()
@@ -874,10 +893,11 @@ class MainWindow(QMainWindow):
                 pass
         return sequence
 
-    def recover_from_checkpoint(self, auto: bool = False) -> None:
+    def recover_from_checkpoint(self, auto: bool = False, checkpoint: Optional[dict] = None) -> None:
         if self.execution_panel.is_running:
             return
-        checkpoint = recovery.read_checkpoint()
+        if checkpoint is None:
+            checkpoint = recovery.read_checkpoint()
         if checkpoint is None:
             QMessageBox.information(self, APP_NAME, "There is no interrupted run to recover.")
             return
