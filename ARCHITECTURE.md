@@ -182,3 +182,47 @@ Worker Process                    DAE (Hardware)               GUI Process (Rest
    - Sample position validation checks target positions against configured sample changer lookup tables before moving hardware.
 3. **Identified Architectural Weakness**:
    - `InstrumentSetupBlock` supports custom `commands` executed via `exec(compile(command, "<instrument setup>", "exec"), namespace)` in `drivers/genie.py`. This poses an arbitrary code execution risk if untrusted sequence files are loaded.
+
+---
+
+## 6. Temporal Durable Workflow Orchestration (`worker/temporal/`)
+
+### 6.1 Design Principles and Layer Separation
+Temporal is adopted as the durable workflow orchestration layer to manage the experiment and measurement lifecycle dynamically, replacing bespoke multiprocessing workers and ad-hoc file checkpoints:
+- **Experiment as Durable Workflow**: The experiment is executed as a long-running, deterministic Temporal workflow (`ExperimentWorkflow`) that survives process failures, network drops, and UI restarts.
+- **Measurement as Managed Operation**: Each measurement is an independently tracked step.
+- **Acquisition as Hardware Activity**: Hardware commands (`do_setup`, `set_temperature`, `run_sans`, `wait_for`) execute as Temporal Activities (`InstrumentActivities`) with native heartbeats and cancellation.
+- **Separation of Concerns**: Complete isolation between:
+  1. *Presentation Layer*: Qt GUI communicates as a thin client via `TemporalExecutionEngine`.
+  2. *Orchestration Layer*: Temporal Server and Worker coordinating tree evaluation, looping, updates, and signals.
+  3. *Instrument Control Layer*: Activities delegating to existing IBEX/Genie drivers.
+  4. *Data Reduction Layer*: Downstream workflows triggered upon measurement completion.
+
+### 6.2 Primitives and Dynamic Lifecycle Management
+| Capability | Implementation |
+| :--- | :--- |
+| **Workflow Definition** | `ExperimentWorkflow.run`: Iterates the composite block tree dynamically. |
+| **Dynamic Editing** | `@workflow.update def update_sequence`: Safely mutates upcoming blocks while execution is in progress or paused. |
+| **Lifecycle Signals** | `@workflow.signal` for `pause`, `resume`, `abort`, `skip_step`, `skip_loop`. |
+| **State Observability** | `@workflow.query def get_status`: Replaces file checkpoints by exposing current block ID, loop coordinates, and statuses. |
+| **Hardware Activity** | `InstrumentActivities`: Wraps `InstrumentDriver` with `asyncio.to_thread` and `activity.heartbeat()`. |
+| **Durable Recovery** | `TemporalRecoverySession` (`recovery.py`): Queries server-side workflow execution to reconnect live runs without OS PID sniffing or local disk checkpoints. |
+
+### 6.3 Temporal Execution and Recovery Flow
+```
+GUI (TemporalExecutionEngine)            Temporal Server / Worker                 Hardware Driver / DAE
+            |                                       |                                       |
+            |-- start_workflow(ExperimentWorkflow)->|                                       |
+            |                                       |-- execute_activity(instrument_setup)->|
+            |                                       |                                       |-- g.cset() / DAE setup
+            |                                       |<-- activity completed ----------------|
+            |                                       |-- execute_activity(run_sans) -------->|
+            |                                       |   [Heartbeat loop]                    |-- do_sans() counting
+            |   [GUI Crashed or Closed]             |                                       |
+            |                                       |                                       |
+   (GUI Restarted)                                  |                                       |
+            |-- check_for_active_workflow() ------->|                                       |
+            |<-- query(get_status) -----------------|                                       |
+            |-- Reconnect & attach live UI -------->| (Workflow never stopped)              |
+```
+

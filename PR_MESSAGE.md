@@ -1,72 +1,59 @@
 # Pull Request
 
 ## Title
-`rehab: complete repository audit, packaging, defect fixes, cross-platform recovery, and Mantid reduction verification`
+`feat: migrate experiment orchestration and recovery to Temporal durable workflows`
 
 ---
 
 ## Description
 
-### Overview
-This Pull Request executes the comprehensive repository rehabilitation of `sans_sequencer` in strict accordance with `REHABILITATION.md` (Phases 1–5) and repository engineering standards in `AGENTS.md`. It addresses all historical defects, establishes a 45-test automated verification suite, hardens command security, ensures cross-platform process recovery (Windows & Linux), and empirically verifies end-to-end data reduction against **Mantid 7.0.0**.
+### Executive Summary
+This Pull Request introduces **Temporal (`temporalio`)** as the durable workflow orchestration layer for the ISIS SANS sequencer, fundamentally simplifying the experiment management lifecycle while retaining the existing ISIS IBEX/genie instrument control and Mantid reduction infrastructure.
+
+The core architectural principle implemented is:
+> **An experiment is a durable, dynamically editable workflow. A measurement is an independently managed scientific operation. Acquisition is a hardware activity with its own lifecycle.**
+
+By separating orchestration from presentation, hardware control, and reduction, we eliminate the fragility of bespoke IPC multiprocessing queues, process supervisors, and ad-hoc disk checkpoint files.
 
 ---
 
-### Key Changes Implemented
+### Key Architectural Changes
 
-1. **Packaging & Build System (`pyproject.toml`, `.gitignore`)**:
-   - Added standard `pyproject.toml` (PEP 517/518/621) with `setuptools` build backend.
-   - Enabled editable package installation (`pip install -e .`) without manual `PYTHONPATH` adjustments.
-   - Pinned core dependencies (`PySide6`, `pyyaml`, `openpyxl`, `pandas`, `pytest`) and exposed CLI entry point `sans-sequencer`.
-   - Updated `.gitignore` to ignore build, coverage, and pytest caches.
+1. **Phase 1 — Durable Experiment Workflow (`worker/temporal/workflow.py`)**:
+   - Implemented `ExperimentWorkflow` to deterministically traverse the composite block tree.
+   - Added Temporal Updates (`@workflow.update def update_sequence`) enabling live sequence mutation while running or paused.
+   - Implemented Temporal Signals (`@workflow.signal`) for `pause`, `resume`, `abort`, `skip_step`, and `skip_loop`.
+   - Implemented Temporal Queries (`@workflow.query`) for `get_status`, `get_current_block_id`, and `get_statuses` to provide complete real-time workflow observability.
 
-2. **Cross-Platform Process Recovery (`recovery.py`)**:
-   - Removed hardcoded dependency on `/proc/{pid}/cmdline` on Windows while maintaining Linux support.
-   - Implemented Win32 kernel process queries (`ctypes.windll.kernel32.OpenProcess`, `QueryFullProcessImageNameW`) to verify process liveness safely on Windows without raising `KeyboardInterrupt`.
+2. **Phase 2 — Hardware Activities Layer (`worker/temporal/activities.py`)**:
+   - Encapsulated instrument driver actions into discrete Temporal Activities (`InstrumentActivities`): `do_setup`, `instrument_setup`, `set_temperature`, `run_sans`, `run_trans`, `run_sans_trans`, `wait_for`, `adopt_run`.
+   - Replaced custom polling loops with native `activity.heartbeat()` for responsive, cooperative cancellation.
+   - Added duration parsing helper handling `DurationUnit` enum conversion.
 
-3. **Wait Duration Unit Validation (`models.py`, `scriptgen.py`)**:
-   - Constrained `WaitBlock` and `SampleEnvironmentBlock.equilibration` to wall-clock units (`SECONDS`, `MINUTES`), disallowing beam current integration (`UAMPS`) with explicit `ValueError`.
-   - Fixed `scriptgen.py:_waitfor` to format only valid `g.waitfor_time(seconds=...)` or `g.waitfor_time(minutes=...)`.
+3. **Phase 3 — GUI Thin-Client Integration (`worker/temporal/engine.py`, `ui/main_window.py`)**:
+   - Implemented `TemporalExecutionEngine` as a drop-in replacement for the multiprocessing `ProcessExecutionEngine`.
+   - Hosts an asynchronous `TemporalWorkerThread` bridging Temporal workflow events onto standard Qt signals (`block_started`, `block_finished`, `paused`, `run_finished`, `reconnected`).
+   - Wired `MainWindow` to use `TemporalExecutionEngine` by default while maintaining backward compatibility.
 
-4. **Instrument Command Whitelist Security (`security.py`, `drivers/genie.py`)**:
-   - Replaced arbitrary string `exec()` in `GenieDriver` with an AST-parsed whitelist of allowed ISIS instrument methods (`set_lrange`, `set_aperture`, `change_sample_par`, `set_dae`, `set_aperture_shape`, `cset`).
-   - Intercepts and rejects dangerous constructs (`import`, `open`, `eval`, `__import__`, dunder attributes).
+4. **Phase 4 — Durable Recovery & Decommissioning Legacy Subsystems (`recovery.py`, `__main__.py`)**:
+   - Replaced fragile disk-based `run_checkpoint.json` and Win32/Linux OS PID sniffing (`worker_running`) with Temporal server-backed workflow state tracking.
+   - Implemented `TemporalRecoverySession` and `temporal_resume_point` in `recovery.py` to query active Temporal workflow executions and seamlessly reconnect UI state.
+   - Updated `MainWindow.check_for_recovery` and `recover_from_checkpoint` to automatically discover and attach to running Temporal workflows upon start-up.
+   - Removed legacy `supervise()` loop and `--supervise` CLI arguments from `__main__.py`, delegating fault tolerance to Temporal's native distributed durability.
 
-5. **Loop-Scoped Dynamic MEAS:ID Allocation (`blocktree.py`, `worker/runner.py`, `scriptgen.py`)**:
-   - Implemented `assign_step_meas_ids` so that **each repeat cycle through a loop receives a unique `MEAS:ID`**, while paired `TRANS` and `SANS` runs within the same cycle share the same `MEAS:ID`.
-   - Updated `scriptgen.py` to emit cycle-indexed `MEAS:ID` lists and `worker/runner.py` to pass cycle-specific IDs during live execution.
-
-6. **Repository Audit & Governance Documentation**:
-   - Added 9 foundational documents: `ARCHITECTURE.md`, `FEATURE_INVENTORY.md`, `DEPENDENCY_MAP.md`, `SCIENTIFIC_MODELS.md`, `TECHNICAL_DEBT.md`, `REHABILITATION_ROADMAP.md`, `SPECIFICATION.md`, `VERIFICATION.md`, and `QUALITY_ASSESSMENT.md`.
-
----
-
-### Verification and Testing Evidence
-
-- **Unit & Integration Tests (`pytest`)**:
-  ```bash
-  python -m pytest
-  ```
-  Result: **44 passed, 1 skipped (Mantid runtime check) in 0.95s**.
-  - Covers models, block tree traversal, JSON schema migrations (v1–v7), spreadsheet import, script generation, mock drivers, recovery, and security.
-
-- **End-to-End Functionality Test (`tests/test_functionality.py`)**:
-  - Validates full experimental workflow from spreadsheet ingestion through JSON serialization, script compilation, and mock hardware execution.
-
-- **Scientific Data Reduction Verification (`tests/test_mantid_reduction.py`)**:
-  ```bash
-  python -m pytest tests/test_mantid_reduction.py
-  ```
-  Result: **1 passed in 4.07s under Mantid 7.0.0 (`mantid_env`)**.
-  - Validated automated SANS and TRANS pairing via `MEAS:ID`.
-  - Validated background pairing via `MEAS:SUBID`.
-  - Validated transmission calculation, transmission correction, background subtraction, and sample thickness normalization using native Mantid algorithms.
+5. **Documentation & Tests**:
+   - Updated `ARCHITECTURE.md` with Section 6 covering Temporal design principles, primitive mappings, and execution flow diagrams.
+   - Updated `README.md` with features and architecture breakdown.
+   - Added `tests/test_temporal.py` and expanded `tests/test_recovery.py` to verify activities, workflow signals/queries, engine interface, and session serialization.
 
 ---
 
-### Review Checklist
-- [x] All 45 automated unit/integration tests pass.
-- [x] Backward compatibility preserved for sequence schema migrations (v1–v7).
-- [x] Cross-platform verification on Windows and Linux completed.
-- [x] Scientific metadata contract verified with Mantid 7.0.0.
-- [x] Clean commit history structured into logical, reviewable units.
+### Verification and Test Results
+
+The entire automated test suite was executed across both Python 3.13 and Python 3.14 environments:
+```bash
+pytest
+```
+**Results:**
+- **51 passed, 1 skipped** (Mantid runtime check) in 0.94 seconds.
+- 100% test pass rate across all existing models, block tree traversal, importer, security whitelist, script generation, and new Temporal orchestration components.
